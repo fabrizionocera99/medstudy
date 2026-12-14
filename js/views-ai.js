@@ -7,6 +7,18 @@ import { verifyRefs, markDuplicates, saveItems, REF_LABEL } from './content.js';
 import { extractPages, safeFileName } from './extract.js';
 import { getFile } from './storage.js';
 
+const TYPE_LOOK = {
+  quiz: ['check', 'Risposta multipla con spiegazione'],
+  flashcard: ['cards', 'Fronte e retro per il ripasso'],
+  riassunto: ['text', 'Sintesi fedele della lezione'],
+  schema: ['tree', 'Tabelle, elenchi e mappe'],
+  domande_aperte: ['help', 'Domande da orale con risposta attesa'],
+  caso_clinico: ['stetho', 'Casi con domande guidate'],
+  ragionamento: ['route', 'Dal sintomo alla diagnosi, passo per passo'],
+  simulazione: ['timer', 'Prova d\'esame a tempo'],
+  approfondimento: ['bulb', 'Collegamenti oltre la sbobina, segnalati'],
+};
+
 const MAX_SUGGESTED = 40;
 
 async function copyText(text) {
@@ -93,7 +105,8 @@ export async function viewCentroAI(app, page, q) {
     Object.entries(TYPES).forEach(([k, t]) => typeGrid.appendChild(h('button', {
       type: 'button', role: 'radio', 'aria-checked': String(k === state.type), class: `type-card ${k === state.type ? 'on' : ''}`,
       onclick: () => { state.type = k; state.opts = defaults(k); fillTypes(); fillOpts(); clear(result); },
-    }, t.label)));
+    }, h('span', { class: 'tile-icon ai' }, icon(TYPE_LOOK[k]?.[0] || 'sparkle')),
+      h('span', { class: 'type-text' }, t.label, h('span', { class: 'type-desc' }, TYPE_LOOK[k]?.[1] || '')))));
   };
   const fillOpts = () => {
     clear(optsBox);

@@ -49,9 +49,10 @@ async function route() {
 }
 
 function page(title, backHref, ...content) {
-  return h('div', { class: 'page' },
+  return h('div', { class: backHref ? 'page' : 'page home' },
     h('header', { class: 'topbar' },
-      backHref ? h('a', { class: 'icon-btn', href: backHref, 'aria-label': 'Indietro' }, icon('back')) : h('span', { class: 'brand' }, 'MedStudy'),
+      backHref ? h('a', { class: 'icon-btn', href: backHref, 'aria-label': 'Indietro' }, icon('back'))
+        : h('span', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('pulse')), 'MedStudy'),
       h('h1', null, title),
       h('a', { class: 'icon-btn', href: '#/impostazioni', 'aria-label': 'Impostazioni' }, icon('gear'))),
     h('main', { class: 'content' }, content));
@@ -59,7 +60,7 @@ function page(title, backHref, ...content) {
 
 // ---------- Home: esami ----------
 async function viewHome() {
-  const [exams, docs, lessons] = await Promise.all([db.all(S.exams), db.all(S.documents), db.all(S.lessons)]);
+  const [exams, docs, lessons, nItems] = await Promise.all([db.all(S.exams), db.all(S.documents), db.all(S.lessons), db.count(S.items)]);
   exams.sort((a, b) => (a.examDate || '9999').localeCompare(b.examDate || '9999') || a.name.localeCompare(b.name));
   const list = h('div', { class: 'grid' });
   for (const ex of exams) {
@@ -68,26 +69,66 @@ async function viewHome() {
     const pages = nd.reduce((s, d) => s + d.pageCount, 0);
     list.appendChild(h('a', { class: 'card exam-card', href: `#/esame/${ex.id}`, style: { '--accent': ex.color } },
       h('div', { class: 'exam-bar' }),
-      h('h3', null, ex.name),
-      ex.examDate ? h('p', { class: 'muted' }, countdown(ex.examDate)) : h('p', { class: 'muted' }, 'Data d\'esame non impostata'),
-      h('p', { class: 'stats' }, `${nd.length} ${nd.length === 1 ? 'sbobina' : 'sbobine'} · ${pages} pagine · ${nl} ${nl === 1 ? 'lezione' : 'lezioni'}`)));
+      h('div', { class: 'exam-head' },
+        h('span', { class: 'exam-avatar' }, initials(ex.name)),
+        h('h3', null, ex.name)),
+      dateChip(ex.examDate),
+      h('div', { class: 'exam-stats' },
+        h('span', null, h('b', null, fmtNum(pages)), 'pagine'),
+        h('span', null, h('b', null, String(nl)), nl === 1 ? 'lezione' : 'lezioni'),
+        h('span', null, h('b', null, String(nd.length)), nd.length === 1 ? 'sbobina' : 'sbobine'))));
   }
-  const empty = !exams.length ? h('div', { class: 'card empty' },
-    h('h3', null, 'Benvenuta in MedStudy'),
-    h('p', null, 'Crea il primo esame, poi carica le sbobine in PDF. Le sbobine restano su questo dispositivo: nulla viene inviato online.'),
-  ) : null;
-  clear(app).appendChild(page('I tuoi esami', null,
-    persistBanner(),
-    empty,
-    list,
+  const totPages = docs.reduce((s, d) => s + d.pageCount, 0);
+  const next = exams.find((e) => e.examDate && daysTo(e.examDate) >= 0);
+  const hour = new Date().getHours();
+  const hello = hour < 13 ? 'Buongiorno' : hour < 18 ? 'Buon pomeriggio' : 'Buonasera';
+  const sub = !exams.length ? 'Crea il primo esame e carica le sbobine in PDF. Tutto resta su questo dispositivo: nulla viene inviato online.'
+    : next ? `Prossimo esame: ${next.name}, ${daysLabel(daysTo(next.examDate))}.` : 'Scegli un esame per riprendere lo studio.';
+  const hero = h('section', { class: 'hero' },
+    h('p', { class: 'hero-date' }, new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })),
+    h('h2', { class: 'hero-title' }, exams.length ? `${hello}, si studia` : 'Benvenuta in MedStudy'),
+    h('p', { class: 'hero-sub' }, sub),
     h('div', { class: 'row wrap' },
-      h('button', { class: 'btn primary big', onclick: () => editExam() }, icon('plus'), 'Nuovo esame'),
-      exams.length ? h('a', { class: 'btn big', href: '#/centro-ai' }, 'Centro AI') : null,
-      exams.length ? h('a', { class: 'btn big ghost', href: '#/importa' }, 'Importa da ChatGPT') : null),
+      h('button', { class: 'btn primary', onclick: () => editExam() }, icon('plus'), 'Nuovo esame')),
+    exams.length ? h('div', { class: 'stat-row' },
+      stat(exams.length, exams.length === 1 ? 'esame' : 'esami'),
+      stat(fmtNum(totPages), 'pagine di sbobine'),
+      stat(lessons.length, lessons.length === 1 ? 'lezione' : 'lezioni'),
+      stat(nItems, 'contenuti importati')) : null);
+  const actions = exams.length ? h('div', { class: 'actions' },
+    tile('#/centro-ai', 'sparkle', 'Centro AI', 'Prepara estratto e prompt per ChatGPT', true),
+    tile('#/importa', 'download', 'Importa da ChatGPT', 'Incolla la risposta e controllala', true),
+    tile('#/impostazioni', 'gear', 'Impostazioni', 'Tema, spazio e installazione su iPad')) : null;
+  clear(app).appendChild(page('I tuoi esami', null,
+    hero,
+    persistBanner(),
+    actions,
+    exams.length ? h('section', null, h('div', { class: 'section-head' }, h('h2', null, 'I tuoi esami', h('span', { class: 'count' }, String(exams.length)))), list) : null,
     h('div', { class: 'card sample' },
       h('h3', null, 'Vuoi provare senza caricare nulla?'),
       h('p', { class: 'muted' }, 'Crea un esame di prova con una sbobina finta di 1.500 pagine, già divisa in 30 lezioni. Puoi eliminarlo quando vuoi.'),
       h('button', { class: 'btn', onclick: sampleFlow }, 'Prova con la sbobina di esempio'))));
+}
+
+function stat(n, label) { return h('div', { class: 'stat' }, h('span', { class: 'stat-num' }, String(n)), h('span', { class: 'stat-label' }, label)); }
+function tile(href, ic, title, desc, ai) {
+  return h('a', { class: 'action-tile', href },
+    h('span', { class: ai ? 'tile-icon ai' : 'tile-icon' }, icon(ic)),
+    h('span', null, h('strong', null, title), h('span', { class: 'muted' }, desc)));
+}
+function initials(name) {
+  const w = String(name || '?').trim().split(/\s+/).filter((x) => /^[\p{L}\p{N}]/u.test(x) && x.length > 2);
+  return ((w[0] || name || '?')[0] + (w[1] ? w[1][0] : '')).toUpperCase();
+}
+function fmtNum(n) { return Number(n).toLocaleString('it-IT'); }
+function daysTo(iso) { return Math.ceil((new Date(iso + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000); }
+function daysLabel(d) { return d > 1 ? `tra ${d} giorni` : d === 1 ? 'domani' : 'oggi'; }
+function dateChip(iso) {
+  if (!iso) return h('span', { class: 'chip none' }, icon('calendar'), 'Data d\'esame non impostata');
+  const d = daysTo(iso);
+  const short = new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
+  const txt = d > 1 ? `Tra ${d} giorni · ${short}` : d === 1 ? `Domani · ${short}` : d === 0 ? 'Oggi' : `Esame del ${formatDate(iso)}`;
+  return h('span', { class: d >= 0 && d <= 14 ? 'chip soon' : 'chip' }, icon('calendar'), txt);
 }
 
 async function sampleFlow() {
@@ -189,9 +230,10 @@ async function viewExam(id) {
   const lessonList = h('div', { class: 'list' });
   const byDoc = new Map(docs.map((d) => [d.id, d]));
   lessons.sort((a, b) => (byDoc.get(a.docId)?.createdAt || '').localeCompare(byDoc.get(b.docId)?.createdAt || '') || a.from - b.from);
-  for (const l of lessons) {
+  lessons.forEach((l, i) => {
     const d = byDoc.get(l.docId);
     lessonList.appendChild(h('div', { class: 'row-item' },
+      h('span', { class: 'lesson-num' }, String(i + 1)),
       h('a', { class: 'row-main', href: `#/lezione/${l.id}` },
         h('strong', null, l.title),
         h('span', { class: 'muted' }, `pp. ${l.from}–${l.to} · ${l.to - l.from + 1} pagine${d ? ' · ' + d.name : ''}`)),
@@ -199,11 +241,16 @@ async function viewExam(id) {
       h('button', { class: 'icon-btn', 'aria-label': 'Elimina lezione', onclick: async () => {
         if (await confirmDialog('Eliminare la lezione?', `"${l.title}" verrà eliminata. La sbobina resta intatta.`, 'Elimina', true)) { await db.del(S.lessons, l.id); route(); }
       } }, icon('trash'))));
-  }
+  });
 
+  const totPages = docs.reduce((s, d) => s + d.pageCount, 0);
   clear(app).appendChild(page(exam.name, '#/',
-    h('div', { class: 'row wrap' },
-      exam.examDate ? h('span', { class: 'pill' }, countdown(exam.examDate)) : null,
+    h('div', { class: 'exam-hero', style: { '--accent': exam.color } },
+      h('span', { class: 'exam-avatar' }, initials(exam.name)),
+      h('div', { class: 'exam-hero-main' },
+        h('h2', null, exam.name),
+        h('div', { class: 'row wrap' }, dateChip(exam.examDate),
+          h('span', { class: 'muted small' }, `${fmtNum(totPages)} pagine · ${lessons.length} ${lessons.length === 1 ? 'lezione' : 'lezioni'}`))),
       h('button', { class: 'btn ghost', onclick: () => editExam(exam) }, icon('edit'), 'Modifica'),
       h('button', { class: 'btn ghost danger-text', onclick: async () => {
         if (await confirmDialog('Eliminare l\'esame?', `Verranno eliminati "${exam.name}", le sue sbobine dall'archivio dell'app e tutte le lezioni. I file originali sul dispositivo non vengono toccati.`, 'Elimina tutto', true)) {
@@ -213,13 +260,13 @@ async function viewExam(id) {
         }
       } }, icon('trash'), 'Elimina')),
     h('section', null,
-      h('div', { class: 'section-head' }, h('h2', null, 'Sbobine'),
+      h('div', { class: 'section-head' }, h('h2', null, 'Sbobine', docs.length ? h('span', { class: 'count' }, String(docs.length)) : null),
         h('button', { class: 'btn primary', onclick: () => fileInput.click() }, icon('upload'), 'Carica PDF'), fileInput),
       docs.length ? docList : h('p', { class: 'muted' }, 'Nessuna sbobina. Carica un PDF: anche oltre 1.000 pagine va bene.')),
     h('section', null,
-      h('div', { class: 'section-head' }, h('h2', null, 'Lezioni'),
+      h('div', { class: 'section-head' }, h('h2', null, 'Lezioni', lessons.length ? h('span', { class: 'count' }, String(lessons.length)) : null),
         docs.length ? h('div', { class: 'row' },
-          h('a', { class: 'btn', href: `#/centro-ai?esame=${exam.id}` }, 'Centro AI'),
+          h('a', { class: 'btn ai', href: `#/centro-ai?esame=${exam.id}` }, icon('sparkle'), 'Centro AI'),
           h('button', { class: 'btn', onclick: () => editLesson(exam, docs) }, icon('plus'), 'Nuova lezione')) : null),
       lessons.length ? lessonList : h('p', { class: 'muted' }, 'Una lezione è un intervallo di pagine di una sbobina, per esempio pp. 412–468. Non crea copie del file.'))));
 }
@@ -232,6 +279,7 @@ function textStatusLabel(d) {
 
 function docRow(d) {
   return h('div', { class: 'row-item', 'data-doc': d.id },
+    h('span', { class: 'doc-icon' }, icon('file')),
     h('a', { class: 'row-main', href: `#/sbobina/${d.id}` },
       h('strong', null, d.name),
       h('span', { class: 'muted' }, `${d.pageCount} pagine · ${formatBytes(d.size)}`),
@@ -481,7 +529,7 @@ async function viewSettings() {
         h('li', null, 'Scegli "Aggiungi alla schermata Home".'),
         h('li', null, 'Da quel momento apri MedStudy dall\'icona, non da Safari.')),
       h('p', { class: 'muted small' }, 'Così Safari tende a conservare i dati e l\'app funziona anche senza connessione. Attenzione: "Cancella cronologia e dati dei siti" in Safari elimina anche MedStudy. Il backup arriverà in una prossima versione.')),
-    h('p', { class: 'muted small center' }, 'MedStudy · versione di sviluppo 0.2 · i dati restano su questo dispositivo')));
+    h('p', { class: 'muted small center' }, 'MedStudy · versione di sviluppo 0.3 · i dati restano su questo dispositivo')));
 }
 
 // ---------- Avvio ----------
