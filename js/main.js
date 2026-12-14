@@ -162,20 +162,49 @@ function countdown(iso) {
   return `Esame del ${formatDate(iso)}`;
 }
 
+function isInstalled() {
+  return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+
+function installSteps() {
+  return h('ol', null,
+    h('li', null, 'Apri MedStudy in Safari.'),
+    h('li', null, 'Tocca il pulsante Condividi (il quadrato con la freccia).'),
+    h('li', null, 'Scegli "Aggiungi alla schermata Home".'),
+    h('li', null, 'Da quel momento apri MedStudy dall\'icona, non da Safari.'));
+}
+
+// Chiede la conservazione persistente. Un rifiuto non è un errore: l'app funziona comunque.
+async function askPersistence() {
+  const ok = await requestPersistence();
+  if (ok) { toast('Conservazione attivata', 'ok'); return true; }
+  await db.setSetting('persistBannerDismissed', true);
+  await modal({
+    title: 'Nessun problema: MedStudy funziona',
+    body: h('div', null,
+      h('p', null, 'Safari non concede questa protezione ai siti aperti nel browser: è una sua regola, non un errore. Puoi usare MedStudy normalmente e i dati restano sul dispositivo.'),
+      isInstalled()
+        ? h('p', null, 'L\'app è già sulla schermata Home: Safari decide da solo quando proteggere i dati e di solito li conserva. Evita solo "Cancella cronologia e dati dei siti" nelle impostazioni di Safari.')
+        : h('div', null, h('p', null, 'Per proteggere meglio i dati, aggiungi MedStudy alla schermata Home:'), installSteps()),
+      h('p', { class: 'muted small' }, 'Il backup su file arriverà in una prossima versione.')),
+    buttons: [{ label: 'Ho capito', value: null, kind: 'primary' }],
+  });
+  return false;
+}
+
 function persistBanner() {
   const box = h('div');
   storageInfo().then(async (info) => {
     const dismissed = await db.getSetting('persistBannerDismissed', false);
     if (info.persisted === false && !dismissed) {
       box.appendChild(h('div', { class: 'banner' },
-        h('p', null, 'Il browser può cancellare i dati di MedStudy se manca spazio. Su iPad aggiungi MedStudy alla schermata Home e attiva la conservazione.'),
-        h('div', { class: 'row' },
-          h('button', { class: 'btn primary', onclick: async () => {
-            const ok = await requestPersistence();
-            toast(ok ? 'Conservazione attivata' : 'Il browser non l\'ha concessa: aggiungi MedStudy alla schermata Home e riprova', ok ? 'ok' : 'warn');
-            if (ok) box.remove();
-          } }, 'Attiva conservazione'),
-          h('a', { class: 'btn', href: '#/impostazioni' }, 'Come fare'),
+        h('p', null, isInstalled()
+          ? 'Consiglio: attiva la conservazione, così Safari non cancella i dati di MedStudy se il dispositivo resta senza spazio.'
+          : 'Consiglio: aggiungi MedStudy alla schermata Home dell\'iPad. Così Safari protegge meglio i dati e l\'app si apre come le altre.'),
+        h('div', { class: 'row wrap' },
+          isInstalled()
+            ? h('button', { class: 'btn primary', onclick: async () => { await askPersistence(); box.remove(); } }, 'Attiva conservazione')
+            : h('button', { class: 'btn primary', onclick: () => modal({ title: 'Aggiungere MedStudy alla schermata Home', body: installSteps(), buttons: [{ label: 'Ho capito', value: null, kind: 'primary' }] }) }, 'Come fare'),
           h('button', { class: 'btn ghost', onclick: async () => { await db.setSetting('persistBannerDismissed', true); box.remove(); } }, 'Più tardi'))));
     }
   });
@@ -516,18 +545,11 @@ async function viewSettings() {
       h('h2', null, 'Archivio su questo dispositivo'),
       h('p', null, `Spazio usato: ${formatBytes(info.usage)}${info.quota ? ` su ${formatBytes(info.quota)} disponibili per MedStudy` : ''}.`),
       h('p', null, `Sbobine archiviate: ${docs.length}. Conservazione persistente: ${persistedText}.`),
-      info.persisted === false ? h('button', { class: 'btn primary', onclick: async () => {
-        const ok = await requestPersistence();
-        toast(ok ? 'Conservazione attivata' : 'Il browser non l\'ha concessa', ok ? 'ok' : 'warn');
-        route();
-      } }, 'Attiva conservazione') : null),
+      info.persisted === false ? h('p', { class: 'muted small' }, 'Non attiva non è un errore: Safari la concede solo in certi casi. MedStudy funziona comunque.') : null,
+      info.persisted === false ? h('button', { class: 'btn primary', onclick: async () => { await askPersistence(); route(); } }, 'Attiva conservazione') : null),
     h('section', { class: 'card' },
       h('h2', null, 'Installare MedStudy su iPad'),
-      h('ol', null,
-        h('li', null, 'Apri MedStudy in Safari.'),
-        h('li', null, 'Tocca il pulsante Condividi (il quadrato con la freccia).'),
-        h('li', null, 'Scegli "Aggiungi alla schermata Home".'),
-        h('li', null, 'Da quel momento apri MedStudy dall\'icona, non da Safari.')),
+      installSteps(),
       h('p', { class: 'muted small' }, 'Così Safari tende a conservare i dati e l\'app funziona anche senza connessione. Attenzione: "Cancella cronologia e dati dei siti" in Safari elimina anche MedStudy. Il backup arriverà in una prossima versione.')),
     h('p', { class: 'muted small center' }, 'MedStudy · versione di sviluppo 0.3 · i dati restano su questo dispositivo')));
 }
