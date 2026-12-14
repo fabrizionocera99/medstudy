@@ -6,6 +6,7 @@ import { OPTIONS, defaults, buildPrompt, fixPrompt } from './prompts.js';
 import { verifyRefs, markDuplicates, saveItems, REF_LABEL } from './content.js';
 import { extractPages, safeFileName } from './extract.js';
 import { getFile } from './storage.js';
+import { studyCard } from './study.js';
 
 const TYPE_LOOK = {
   quiz: ['check', 'Risposta multipla con spiegazione'],
@@ -198,7 +199,14 @@ export async function viewCentroAI(app, page, q) {
   };
 
   clear(app).appendChild(page('Centro AI', presetLesson ? `#/lezione/${presetLesson.id}` : '#/',
-    h('p', { class: 'muted' }, 'Scegli le pagine e cosa vuoi generare. MedStudy prepara l\'estratto e il prompt; il lavoro lo fa ChatGPT, fuori dall\'app.'),
+    h('details', { class: 'card how' },
+      h('summary', null, h('strong', null, 'Come funziona, in 4 passi')),
+      h('ol', { class: 'small' },
+        h('li', null, 'Qui sotto scegli la lezione e cosa creare (per esempio Flashcard), poi tocca "Prepara estratto e prompt".'),
+        h('li', null, 'Salva l\'estratto PDF e copia il prompt.'),
+        h('li', null, 'In ChatGPT apri una nuova chat, allega il PDF, incolla il prompt e invia.'),
+        h('li', null, 'Copia la risposta, torna qui e tocca "Importa la risposta". Flashcard e quiz finiranno nella sezione Studia.')),
+      h('a', { href: '#/istruzioni' }, 'Istruzioni complete')),
     h('section', { class: 'card' }, h('h2', null, '1. Pagine'),
       field('Esame', examSel), field('Lezione', lessonSel), field('Sbobina', docSel), rangeBox, rangeNote),
     h('section', { class: 'card' }, h('h2', null, '2. Cosa generare'), typeGrid, optsBox),
@@ -228,6 +236,7 @@ export async function viewImport(app, page, q) {
     await showPreview(out, pkg, q.richiesta);
   };
   clear(app).appendChild(page('Importa da ChatGPT', '#/centro-ai',
+    h('p', { class: 'muted' }, 'In ChatGPT copia la risposta (il pulsante Copia sul blocco di testo), poi tocca "Incolla dagli appunti" e "Controlla". Vedrai un\'anteprima: in fondo tocca "Importa" per salvare.'),
     h('section', { class: 'card' },
       field('Risposta di ChatGPT', ta, 'Va bene anche incollare tutta la risposta: MedStudy cerca da solo il blocco JSON.'),
       h('div', { class: 'row wrap' },
@@ -304,9 +313,30 @@ async function showPreview(out, pkg, hintRequest) {
   };
   saveBtn.onclick = async () => {
     if (!target.examId) return toast('Scegli l\'esame', 'warn');
+    saveBtn.disabled = true;
     const n = await saveItems(pkg, target, selected);
-    toast(`${n} ${n === 1 ? TYPES[pkg.type].unit[0] : TYPES[pkg.type].unit[1]} importate`, 'ok');
-    location.hash = target.lessonId ? `#/lezione/${target.lessonId}` : `#/esame/${target.examId}`;
+    const [ex, le] = await Promise.all([db.get(S.exams, target.examId), target.lessonId ? db.get(S.lessons, target.lessonId) : null]);
+    const unit = n === 1 ? TYPES[pkg.type].unit[0] : TYPES[pkg.type].unit[1];
+    const where = `${ex ? ex.name : ''}${le ? ' › ' + le.title : ''}`;
+    const qs = new URLSearchParams(le ? { lezione: le.id } : { esame: target.examId }).toString();
+    const isF = pkg.type === 'flashcard';
+    const isQ = pkg.type === 'quiz' || pkg.type === 'simulazione';
+    const lessonHref = le ? `#/lezione/${le.id}` : `#/esame/${target.examId}`;
+    const buttons = [];
+    if (isF) buttons.push({ label: 'Inizia il ripasso', value: `#/ripasso?${qs}`, kind: 'primary' });
+    if (isQ) buttons.push({ label: 'Fai il quiz', value: `#/quiz?${qs}`, kind: 'primary' });
+    buttons.push({ label: le ? 'Vai alla lezione' : 'Vai all\'esame', value: lessonHref, kind: isF || isQ ? '' : 'primary' });
+    const go = await modal({
+      title: `${n} ${unit} salvate`,
+      body: h('div', null,
+        h('p', null, 'Salvate in: ', h('strong', null, where), '.'),
+        isF || isQ ? h('p', null, 'Le ritrovi sempre in home, nella sezione ', h('strong', null, 'Studia'), ', e nella pagina della lezione.')
+          : h('p', null, 'Le ritrovi nella pagina della lezione, sotto "Materiale importato".'),
+        isF ? h('p', { class: 'muted small' }, 'Nel ripasso leggi la domanda, tocchi "Mostra risposta" e dici quanto la sapevi: l\'app te la ripropone al momento giusto.') : null,
+        isQ ? h('p', { class: 'muted small' }, 'Nel quiz tocchi la risposta e vedi subito se è giusta, con spiegazione e pagina della sbobina.') : null),
+      buttons,
+    });
+    location.hash = go || lessonHref;
   };
 
   renderTarget();
@@ -468,8 +498,9 @@ export async function viewLesson(app, page, id) {
       h('p', null, `${exam ? exam.name : ''} · ${doc ? doc.name : ''} · pp. ${lesson.from}–${lesson.to} (${lesson.to - lesson.from + 1} pagine)`),
       h('div', { class: 'row wrap' },
         h('a', { class: 'btn primary', href: `#/leggi/${lesson.docId}?lezione=${lesson.id}` }, icon('book'), 'Leggi'),
-        h('a', { class: 'btn', href: `#/centro-ai?lezione=${lesson.id}` }, 'Centro AI'),
+        h('a', { class: 'btn ai', href: `#/centro-ai?lezione=${lesson.id}` }, icon('sparkle'), 'Centro AI'),
         h('a', { class: 'btn ghost', href: '#/importa' }, 'Importa risposta'))),
+    studyCard(items, { lezione: lesson.id }, 'Studia questa lezione'),
     h('h2', null, 'Materiale importato'),
-    groups.length ? content : h('p', { class: 'muted' }, 'Ancora niente. Dal Centro AI prepara un estratto e un prompt, poi importa qui la risposta di ChatGPT. Quiz e flashcard interattivi arrivano nel prossimo passo.')));
+    groups.length ? content : h('p', { class: 'muted' }, 'Ancora niente. Tocca Centro AI per far preparare a ChatGPT flashcard, quiz o riassunti di questa lezione, poi importa qui la risposta.')));
 }

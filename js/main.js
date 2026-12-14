@@ -5,6 +5,8 @@ import { Viewer } from './viewer.js';
 import { searchDoc } from './search.js';
 import { storageInfo, requestPersistence } from './storage.js';
 import { viewCentroAI, viewImport, viewLesson } from './views-ai.js';
+import { viewStudy, viewReview, viewQuiz, studyCounts, studyCard } from './study.js';
+import { viewGuide } from './guide.js';
 
 const app = document.getElementById('app');
 let cleanup = [];
@@ -39,6 +41,10 @@ async function route() {
     if (parts[0] === 'centro-ai') return await viewCentroAI(app, page, q);
     if (parts[0] === 'importa') return await viewImport(app, page, q);
     if (parts[0] === 'lezione') return await viewLesson(app, page, parts[1]);
+    if (parts[0] === 'studia') return await viewStudy(app, page);
+    if (parts[0] === 'ripasso') return await viewReview(app, page, q);
+    if (parts[0] === 'quiz') return await viewQuiz(app, page, q);
+    if (parts[0] === 'istruzioni') return await viewGuide(app, page);
     location.hash = '#/';
   } catch (err) {
     console.error(err);
@@ -60,7 +66,8 @@ function page(title, backHref, ...content) {
 
 // ---------- Home: esami ----------
 async function viewHome() {
-  const [exams, docs, lessons, nItems] = await Promise.all([db.all(S.exams), db.all(S.documents), db.all(S.lessons), db.count(S.items)]);
+  const [exams, docs, lessons, items] = await Promise.all([db.all(S.exams), db.all(S.documents), db.all(S.lessons), db.all(S.items)]);
+  const sc = studyCounts(items);
   exams.sort((a, b) => (a.examDate || '9999').localeCompare(b.examDate || '9999') || a.name.localeCompare(b.name));
   const list = h('div', { class: 'grid' });
   for (const ex of exams) {
@@ -89,16 +96,19 @@ async function viewHome() {
     h('h2', { class: 'hero-title' }, exams.length ? `${hello}, si studia` : 'Benvenuta in MedStudy'),
     h('p', { class: 'hero-sub' }, sub),
     h('div', { class: 'row wrap' },
-      h('button', { class: 'btn primary', onclick: () => editExam() }, icon('plus'), 'Nuovo esame')),
+      sc.flash || sc.quiz ? h('a', { class: 'btn primary', href: '#/studia' }, icon('cards'), sc.due ? `Ripassa oggi (${sc.due})` : 'Studia') : null,
+      h('button', { class: sc.flash || sc.quiz ? 'btn' : 'btn primary', onclick: () => editExam() }, icon('plus'), 'Nuovo esame'),
+      h('a', { class: 'btn', href: '#/istruzioni' }, icon('help'), 'Istruzioni')),
     exams.length ? h('div', { class: 'stat-row' },
       stat(exams.length, exams.length === 1 ? 'esame' : 'esami'),
       stat(fmtNum(totPages), 'pagine di sbobine'),
       stat(lessons.length, lessons.length === 1 ? 'lezione' : 'lezioni'),
-      stat(nItems, 'contenuti importati')) : null);
+      stat(sc.due, 'flashcard da ripassare oggi')) : null);
   const actions = exams.length ? h('div', { class: 'actions' },
+    tile('#/studia', 'cards', 'Studia', sc.flash || sc.quiz ? `${sc.flash} flashcard · ${sc.quiz} quiz${sc.due ? ` · ${sc.due} da ripassare oggi` : ''}` : 'Qui troverai flashcard e quiz importati'),
     tile('#/centro-ai', 'sparkle', 'Centro AI', 'Prepara estratto e prompt per ChatGPT', true),
     tile('#/importa', 'download', 'Importa da ChatGPT', 'Incolla la risposta e controllala', true),
-    tile('#/impostazioni', 'gear', 'Impostazioni', 'Tema, spazio e installazione su iPad')) : null;
+    tile('#/istruzioni', 'help', 'Istruzioni', 'Il percorso completo, passo per passo')) : null;
   clear(app).appendChild(page('I tuoi esami', null,
     hero,
     persistBanner(),
@@ -273,6 +283,7 @@ async function viewExam(id) {
   });
 
   const totPages = docs.reduce((s, d) => s + d.pageCount, 0);
+  const examItems = await db.byIndex(S.items, 'examId', id);
   clear(app).appendChild(page(exam.name, '#/',
     h('div', { class: 'exam-hero', style: { '--accent': exam.color } },
       h('span', { class: 'exam-avatar' }, initials(exam.name)),
@@ -288,6 +299,7 @@ async function viewExam(id) {
           location.hash = '#/';
         }
       } }, icon('trash'), 'Elimina')),
+    studyCard(examItems, { esame: exam.id }, 'Studia questo esame'),
     h('section', null,
       h('div', { class: 'section-head' }, h('h2', null, 'Sbobine', docs.length ? h('span', { class: 'count' }, String(docs.length)) : null),
         h('button', { class: 'btn primary', onclick: () => fileInput.click() }, icon('upload'), 'Carica PDF'), fileInput),
@@ -551,7 +563,7 @@ async function viewSettings() {
       h('h2', null, 'Installare MedStudy su iPad'),
       installSteps(),
       h('p', { class: 'muted small' }, 'Così Safari tende a conservare i dati e l\'app funziona anche senza connessione. Attenzione: "Cancella cronologia e dati dei siti" in Safari elimina anche MedStudy. Il backup arriverà in una prossima versione.')),
-    h('p', { class: 'muted small center' }, 'MedStudy · versione di sviluppo 0.3 · i dati restano su questo dispositivo')));
+    h('p', { class: 'muted small center' }, 'MedStudy · versione di sviluppo 0.4 · i dati restano su questo dispositivo')));
 }
 
 // ---------- Avvio ----------
