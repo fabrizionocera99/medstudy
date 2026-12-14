@@ -45,7 +45,12 @@ export async function importPdf(file, examId, onStep) {
     pdf = await openPdf(await getFile(id, storage));
   } catch (err) {
     await deleteFile(id, storage);
-    throw new Error('Il PDF non si apre: potrebbe essere danneggiato o protetto da password.');
+    const name = err && err.name;
+    const detail = `${name || 'Errore'}: ${(err && err.message) || err}`;
+    console.error('Apertura PDF fallita', err);
+    if (name === 'PasswordException') throw new Error('Questo PDF è protetto da password: MedStudy non può aprirlo.');
+    if (name === 'InvalidPDFException') throw new Error(`Il file non sembra un PDF valido. (${detail})`);
+    throw new Error(`Il PDF non si apre su questo browser. Dettaglio tecnico da inviare: ${detail}`);
   }
   const fingerprint = (pdf.fingerprints && pdf.fingerprints[0]) || null;
   let outline = [];
@@ -60,6 +65,15 @@ export async function importPdf(file, examId, onStep) {
   open.set(id, Promise.resolve({ pdf, file: await getFile(id, storage) }));
   queueExtraction(id);
   return doc;
+}
+
+// Scarica e importa la sbobina di prova inclusa nell'app (testo finto, 1.500 pagine).
+export async function importSample(examId, onStep) {
+  const res = await fetch(new URL('../esempi/sbobina-di-prova.pdf', import.meta.url));
+  if (!res.ok) throw new Error('Sbobina di prova non raggiungibile: serve la connessione.');
+  const blob = await res.blob();
+  const file = new File([blob], 'Sbobina di prova (testo finto).pdf', { type: 'application/pdf', lastModified: Date.now() });
+  return importPdf(file, examId, onStep);
 }
 
 export async function findDuplicate(fingerprintOrNull, size, name) {

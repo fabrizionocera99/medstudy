@@ -1,6 +1,6 @@
 // Database locale (IndexedDB). Nessun dato lascia il dispositivo.
 const DB_NAME = 'medstudy';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const S = {
   exams: 'exams',         // { id, name, examDate, color, createdAt }
@@ -9,6 +9,8 @@ export const S = {
   lessons: 'lessons',     // { id, examId, docId, title, from, to, createdAt }
   bookmarks: 'bookmarks', // { id, docId, page, label, createdAt }
   settings: 'settings',   // { key, value }
+  requests: 'requests',   // { id (codice richiesta), examId, lessonId, docId, type, from, to, options, createdAt, importedAt }
+  items: 'items',         // { id, type, examId, lessonId, docId, requestId, aiId, topic, difficulty, data, refs, external, createdAt, updatedAt, edited }
 };
 
 let dbPromise = null;
@@ -30,6 +32,8 @@ export function openDb() {
       mk(S.lessons, 'id', ['examId', 'docId']);
       mk(S.bookmarks, 'id', ['docId']);
       mk(S.settings, 'key');
+      mk(S.requests, 'id', ['lessonId']);
+      mk(S.items, 'id', ['lessonId', 'examId', 'requestId', 'type']);
       // archivio di riserva per i PDF quando il browser non offre OPFS
       if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
     };

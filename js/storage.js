@@ -58,9 +58,39 @@ export async function saveFile(id, file, onProgress) {
       try { await dir.removeEntry(id); } catch { /* niente */ }
     }
   }
-  await db.blobPut(id, file);
-  onProgress && onProgress(1);
+  // Riserva: il file a blocchi da 4 MB nel database (funziona anche dove OPFS e i Blob in IndexedDB no)
+  const CH = 4 * 1024 * 1024;
+  let i = 0;
+  for (let at = 0; at < file.size; at += CH, i++) {
+    const buf = await file.slice(at, at + CH).arrayBuffer();
+    await db.blobPut(`${id}:${i}`, buf);
+    onProgress && onProgress(Math.min(1, (at + CH) / file.size));
+  }
+  await db.blobPut(id, { chunks: i, size: file.size, chunkSize: CH, type: 'application/pdf' });
   return 'idb';
+}
+
+// File letto a blocchi dal database: carica in memoria solo i pezzi richiesti.
+class ChunkedFile {
+  constructor(id, meta) { this.id = id; this.size = meta.size; this.cs = meta.chunkSize; this.n = meta.chunks; this.type = meta.type; }
+  slice(begin = 0, end = this.size) {
+    const self = this;
+    begin = Math.max(0, begin); end = Math.min(this.size, end);
+    return {
+      size: end - begin,
+      async arrayBuffer() {
+        const out = new Uint8Array(end - begin);
+        for (let c = Math.floor(begin / self.cs); c * self.cs < end; c++) {
+          const buf = new Uint8Array(await db.blobGet(`${self.id}:${c}`));
+          const cStart = c * self.cs;
+          const from = Math.max(begin, cStart), to = Math.min(end, cStart + buf.byteLength);
+          out.set(buf.subarray(from - cStart, to - cStart), from - begin);
+        }
+        return out.buffer;
+      },
+    };
+  }
+  arrayBuffer() { return this.slice(0, this.size).arrayBuffer(); }
 }
 
 export async function getFile(id, storage) {
@@ -69,9 +99,10 @@ export async function getFile(id, storage) {
     const handle = await dir.getFileHandle(id);
     return handle.getFile();
   }
-  const blob = await db.blobGet(id);
-  if (!blob) throw new Error('File non trovato nell\'archivio.');
-  return blob;
+  const rec = await db.blobGet(id);
+  if (!rec) throw new Error('File non trovato nell\'archivio.');
+  if (rec instanceof Blob) return rec;
+  return new ChunkedFile(id, rec);
 }
 
 export async function deleteFile(id, storage) {
@@ -79,6 +110,8 @@ export async function deleteFile(id, storage) {
     const dir = await opfsDir();
     if (dir) { try { await dir.removeEntry(id); } catch { /* già assente */ } }
   } else {
+    const rec = await db.blobGet(id);
+    if (rec && rec.chunks) for (let i = 0; i < rec.chunks; i++) await db.blobDel(`${id}:${i}`);
     await db.blobDel(id);
   }
 }

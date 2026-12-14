@@ -1,9 +1,10 @@
 import { db, S, uid } from './db.js';
 import { h, clear, toast, modal, confirmDialog, field, icon, formatBytes, formatDate } from './ui.js';
-import { importPdf, loadPdf, deleteDocument, queueExtraction, resumePendingExtractions, onExtractProgress, extractionState, lessonsFromOutline } from './docs.js';
+import { importPdf, importSample, loadPdf, deleteDocument, queueExtraction, resumePendingExtractions, onExtractProgress, extractionState, lessonsFromOutline } from './docs.js';
 import { Viewer } from './viewer.js';
 import { searchDoc } from './search.js';
 import { storageInfo, requestPersistence } from './storage.js';
+import { viewCentroAI, viewImport, viewLesson } from './views-ai.js';
 
 const app = document.getElementById('app');
 let cleanup = [];
@@ -35,6 +36,9 @@ async function route() {
     if (parts[0] === 'sbobina') return await viewDoc(parts[1]);
     if (parts[0] === 'leggi') return await viewReader(parts[1], q);
     if (parts[0] === 'impostazioni') return await viewSettings();
+    if (parts[0] === 'centro-ai') return await viewCentroAI(app, page, q);
+    if (parts[0] === 'importa') return await viewImport(app, page, q);
+    if (parts[0] === 'lezione') return await viewLesson(app, page, parts[1]);
     location.hash = '#/';
   } catch (err) {
     console.error(err);
@@ -76,7 +80,37 @@ async function viewHome() {
     persistBanner(),
     empty,
     list,
-    h('button', { class: 'btn primary big', onclick: () => editExam() }, icon('plus'), 'Nuovo esame')));
+    h('div', { class: 'row wrap' },
+      h('button', { class: 'btn primary big', onclick: () => editExam() }, icon('plus'), 'Nuovo esame'),
+      exams.length ? h('a', { class: 'btn big', href: '#/centro-ai' }, 'Centro AI') : null,
+      exams.length ? h('a', { class: 'btn big ghost', href: '#/importa' }, 'Importa da ChatGPT') : null),
+    h('div', { class: 'card sample' },
+      h('h3', null, 'Vuoi provare senza caricare nulla?'),
+      h('p', { class: 'muted' }, 'Crea un esame di prova con una sbobina finta di 1.500 pagine, già divisa in 30 lezioni. Puoi eliminarlo quando vuoi.'),
+      h('button', { class: 'btn', onclick: sampleFlow }, 'Prova con la sbobina di esempio'))));
+}
+
+async function sampleFlow() {
+  const label = h('p', null, 'Scarico la sbobina di prova…');
+  const bar = h('div', { class: 'progress' }, h('div', { class: 'progress-fill' }));
+  const overlay = h('div', { class: 'overlay' }, h('div', { class: 'modal' }, h('h2', null, 'Esame di prova'), label, bar));
+  document.body.appendChild(overlay);
+  try {
+    const all = await db.all(S.exams);
+    const ex = { id: uid(), name: 'Esame di prova', examDate: null, color: COLORS[all.length % COLORS.length], createdAt: new Date().toISOString() };
+    await db.put(S.exams, ex);
+    const doc = await importSample(ex.id, (step, f) => {
+      if (step === 'copia') { label.textContent = `Salvataggio sul dispositivo… ${Math.round(f * 100)}%`; bar.firstChild.style.width = `${Math.round(f * 100)}%`; }
+      if (step === 'analisi') label.textContent = 'Lettura dell\'indice…';
+    });
+    await createLessons(ex.id, doc, lessonsFromOutline(doc));
+    overlay.remove();
+    location.hash = `#/esame/${ex.id}`;
+  } catch (err) {
+    overlay.remove();
+    await modal({ title: 'Prova non riuscita', body: h('p', null, String(err.message || err)) });
+    route();
+  }
 }
 
 function countdown(iso) {
@@ -158,7 +192,7 @@ async function viewExam(id) {
   for (const l of lessons) {
     const d = byDoc.get(l.docId);
     lessonList.appendChild(h('div', { class: 'row-item' },
-      h('a', { class: 'row-main', href: `#/leggi/${l.docId}?lezione=${l.id}` },
+      h('a', { class: 'row-main', href: `#/lezione/${l.id}` },
         h('strong', null, l.title),
         h('span', { class: 'muted' }, `pp. ${l.from}–${l.to} · ${l.to - l.from + 1} pagine${d ? ' · ' + d.name : ''}`)),
       h('button', { class: 'icon-btn', 'aria-label': 'Modifica lezione', onclick: () => editLesson(exam, docs, l) }, icon('edit')),
@@ -184,7 +218,9 @@ async function viewExam(id) {
       docs.length ? docList : h('p', { class: 'muted' }, 'Nessuna sbobina. Carica un PDF: anche oltre 1.000 pagine va bene.')),
     h('section', null,
       h('div', { class: 'section-head' }, h('h2', null, 'Lezioni'),
-        docs.length ? h('button', { class: 'btn', onclick: () => editLesson(exam, docs) }, icon('plus'), 'Nuova lezione') : null),
+        docs.length ? h('div', { class: 'row' },
+          h('a', { class: 'btn', href: `#/centro-ai?esame=${exam.id}` }, 'Centro AI'),
+          h('button', { class: 'btn', onclick: () => editLesson(exam, docs) }, icon('plus'), 'Nuova lezione')) : null),
       lessons.length ? lessonList : h('p', { class: 'muted' }, 'Una lezione è un intervallo di pagine di una sbobina, per esempio pp. 412–468. Non crea copie del file.'))));
 }
 
@@ -324,7 +360,7 @@ async function viewReader(docId, q) {
     if (lesson) { from = lesson.from; to = lesson.to; }
   }
   const startPage = Math.min(to, Math.max(from, parseInt(q.p, 10) || (lesson ? from : doc.lastPage || 1)));
-  const back = lesson ? `#/esame/${doc.examId}` : `#/sbobina/${doc.id}`;
+  const back = lesson ? `#/lezione/${lesson.id}` : `#/sbobina/${doc.id}`;
 
   const pageInput = h('input', { class: 'page-input', type: 'number', inputmode: 'numeric', min: String(from), max: String(to), value: String(startPage), 'aria-label': 'Vai a pagina' });
   const viewerEl = h('div', { class: 'viewer' }, h('div', { class: 'loading' }, 'Apertura della sbobina…'));
@@ -445,7 +481,7 @@ async function viewSettings() {
         h('li', null, 'Scegli "Aggiungi alla schermata Home".'),
         h('li', null, 'Da quel momento apri MedStudy dall\'icona, non da Safari.')),
       h('p', { class: 'muted small' }, 'Così Safari tende a conservare i dati e l\'app funziona anche senza connessione. Attenzione: "Cancella cronologia e dati dei siti" in Safari elimina anche MedStudy. Il backup arriverà in una prossima versione.')),
-    h('p', { class: 'muted small center' }, 'MedStudy · versione di sviluppo 0.1 · i dati restano su questo dispositivo')));
+    h('p', { class: 'muted small center' }, 'MedStudy · versione di sviluppo 0.2 · i dati restano su questo dispositivo')));
 }
 
 // ---------- Avvio ----------
