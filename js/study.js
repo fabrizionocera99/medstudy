@@ -28,10 +28,12 @@ export function studyCounts(items) {
 
 function scope(q) {
   const p = new URLSearchParams();
-  if (q.esame) p.set('esame', q.esame);
-  if (q.lezione) p.set('lezione', q.lezione);
+  for (const k of ['esame', 'lezione', 'argomento', 'gruppo']) if (q[k]) p.set(k, q[k]);
   return p;
 }
+export const NO_TOPIC = 'Senza argomento';
+export const topicOf = (it) => (it.topic && String(it.topic).trim()) || NO_TOPIC;
+export const batchOf = (it) => it.batchId || `${it.requestId || 'x'}|${it.createdAt}`;
 function link(base, q, extra = {}) {
   const p = scope(q);
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
@@ -44,9 +46,12 @@ async function loadScope(q) {
   if (q.lezione) items = await db.byIndex(S.items, 'lessonId', q.lezione);
   else if (q.esame) items = await db.byIndex(S.items, 'examId', q.esame);
   else items = await db.all(S.items);
+  if (q.argomento) items = items.filter((x) => topicOf(x) === q.argomento);
+  if (q.gruppo) items = items.filter((x) => batchOf(x) === q.gruppo);
   const [exam, lesson] = await Promise.all([q.esame ? db.get(S.exams, q.esame) : null, q.lezione ? db.get(S.lessons, q.lezione) : null]);
   const ex = exam || (lesson ? await db.get(S.exams, lesson.examId) : null);
-  const where = lesson ? `${ex ? ex.name + ' › ' : ''}${lesson.title}` : ex ? ex.name : 'Tutti gli esami';
+  let where = lesson ? `${ex ? ex.name + ' › ' : ''}${lesson.title}` : ex ? ex.name : 'Tutti gli esami';
+  if (q.argomento) where += ` › ${q.argomento}`;
   return { items, exam: ex, lesson, where };
 }
 
@@ -71,7 +76,8 @@ export function studyCard(items, q, title = 'Studia') {
   return h('section', { class: 'card study-card' },
     h('h2', null, icon('cards'), title),
     h('p', { class: 'muted' }, parts.join(' · ')),
-    h('div', { class: 'row wrap' }, studyButtons(c, q)));
+    h('div', { class: 'row wrap' }, studyButtons(c, q),
+      q.lezione && items[0] ? h('a', { class: 'btn ghost', href: `#/materiale?esame=${items[0].examId}&lezione=${q.lezione}` }, 'Per argomento e importazioni') : null));
 }
 
 // ---------- Sezione Studia ----------
@@ -103,12 +109,13 @@ export async function viewStudy(app, page) {
           h('span', { class: 'muted small' }, [c.flash ? `${c.flash} flashcard (${c.due} oggi)` : null, c.quiz ? `${c.quiz} quiz${c.wrong ? `, ${c.wrong} ${c.wrong === 1 ? 'errore' : 'errori'}` : ''}` : null].filter(Boolean).join(' · '))),
         h('div', { class: 'row wrap end' },
           c.flash ? h('a', { class: c.due ? 'btn small primary' : 'btn small', href: link('#/ripasso', q) }, 'Flashcard') : null,
-          c.quiz ? h('a', { class: 'btn small', href: link('#/quiz', q) }, 'Quiz') : null)));
+          c.quiz ? h('a', { class: 'btn small', href: link('#/quiz', q) }, 'Quiz') : null,
+          l ? h('a', { class: 'btn small ghost', href: `#/materiale?esame=${ex.id}&lezione=${l.id}` }, 'Argomenti') : null)));
     }
     const c = studyCounts(exItems);
     blocks.push(h('section', { class: 'study-exam', style: { '--accent': ex.color } },
       h('div', { class: 'section-head' }, h('h2', null, h('span', { class: 'dot' }), ex.name),
-        h('div', { class: 'row wrap' }, studyButtons(c, { esame: ex.id }).slice(0, 2))),
+        h('div', { class: 'row wrap' }, h('a', { class: 'btn', href: `#/materiale?esame=${ex.id}` }, 'Materiale e argomenti'), studyButtons(c, { esame: ex.id }).slice(0, 1))),
       rows));
   }
   clear(app).appendChild(page('Studia', '#/',
@@ -147,9 +154,10 @@ export async function viewReview(app, page, q) {
   const back = lesson ? `#/lezione/${lesson.id}` : exam ? `#/esame/${exam.id}` : '#/studia';
   const flash = items.filter(isFlash);
   const now = new Date();
-  const due = shuffle(flash.filter((x) => x.srs && new Date(x.srs.due) <= now)).sort((a, b) => new Date(a.srs.due) - new Date(b.srs.due));
-  const fresh = flash.filter(isNew).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, NEW_PER_SESSION);
-  const queue = [...due, ...fresh];
+  const all = q.modo === 'tutte';
+  const due = shuffle(flash.filter((x) => x.srs && (all || new Date(x.srs.due) <= now))).sort((a, b) => all ? 0 : new Date(a.srs.due) - new Date(b.srs.due));
+  const fresh = flash.filter(isNew).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(0, all ? Infinity : NEW_PER_SESSION);
+  const queue = all ? shuffle([...due, ...fresh]) : [...due, ...fresh];
   const total = queue.length;
   let done = 0, again = 0;
 
@@ -168,8 +176,9 @@ export async function viewReview(app, page, q) {
     clear(stage).appendChild(h('div', { class: 'card empty' },
       h('h2', null, total ? 'Ripasso finito' : 'Niente da ripassare adesso'),
       h('p', { class: 'muted' }, total ? `Hai ripassato ${done} ${done === 1 ? 'carta' : 'carte'}${again ? `, ${again} da rivedere` : ''}. Le prossime te le ripropone l'app quando servono.`
-        : flash.length ? 'Hai già ripassato tutte le flashcard previste per oggi. Torna domani.' : 'Qui non ci sono flashcard. Creale dal Centro AI e importale.'),
+        : flash.length ? 'Hai già ripassato tutte le flashcard previste per oggi. Se vuoi, puoi ripassarle tutte lo stesso.' : 'Qui non ci sono flashcard. Creale dal Centro AI e importale.'),
       h('div', { class: 'row wrap', style: { justifyContent: 'center' } },
+        !total && flash.length ? h('a', { class: 'btn primary', href: link('#/ripasso', q, { modo: 'tutte' }) }, `Ripassa tutte (${flash.length})`) : null,
         h('a', { class: 'btn primary', href: back }, 'Fatto'),
         h('a', { class: 'btn', href: '#/studia' }, 'Vai a Studia'))));
     bar.firstChild.style.width = '100%';
@@ -223,7 +232,7 @@ export async function viewReview(app, page, q) {
   };
   document.addEventListener('keydown', onKey);
 
-  clear(app).appendChild(page('Ripasso flashcard', back,
+  clear(app).appendChild(page(all ? 'Ripasso: tutte le flashcard' : 'Ripasso flashcard', back,
     h('div', { class: 'study-top' }, h('span', { class: 'muted' }, where), counter), bar,
     stage, help));
   show();

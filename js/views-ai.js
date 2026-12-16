@@ -2,7 +2,7 @@
 import { db, S, uid } from './db.js';
 import { h, clear, toast, modal, confirmDialog, field, icon } from './ui.js';
 import { TYPES, parsePackage, newRequestId, ImportError, LETTERS } from './protocol.js';
-import { OPTIONS, defaults, buildPrompt, fixPrompt } from './prompts.js';
+import { OPTIONS, defaults, buildPrompt, fixPrompt, wrongTypePrompt } from './prompts.js';
 import { verifyRefs, markDuplicates, saveItems, REF_LABEL } from './content.js';
 import { extractPages, safeFileName } from './extract.js';
 import { getFile } from './storage.js';
@@ -191,7 +191,7 @@ export async function viewCentroAI(app, page, q) {
           h('div', { class: 'row wrap' },
             h('button', { class: 'btn primary', onclick: async () => toast(await copyText(prompt) ? 'Prompt copiato' : 'Copia non riuscita: selezionalo a mano', 'ok') }, 'Copia prompt'),
             h('details', null, h('summary', null, 'Mostra il prompt'), h('pre', { class: 'prompt-box' }, prompt)))),
-        h('li', null, h('strong', null, 'ChatGPT'), h('p', { class: 'muted small' }, 'Apri una nuova chat, allega l\'estratto, incolla il prompt e invia. MedStudy non si collega a ChatGPT: questo passaggio è manuale.'),
+        h('li', null, h('strong', null, 'ChatGPT'), h('p', { class: 'muted small' }, 'Apri una NUOVA chat per ogni richiesta (se usi la stessa chat, ChatGPT tende a ripetere il lavoro di prima). Allega l\'estratto, incolla il prompt e invia. MedStudy non si collega a ChatGPT: questo passaggio è manuale.'),
           h('a', { class: 'btn', href: 'https://chatgpt.com/', target: '_blank', rel: 'noopener' }, 'Apri ChatGPT')),
         h('li', null, h('strong', null, 'Risposta'), h('p', { class: 'muted small' }, 'Copia il blocco JSON della risposta e incollalo in MedStudy.'),
           h('a', { class: 'btn primary', href: `#/importa?richiesta=${requestId}` }, 'Importa la risposta')))));
@@ -204,8 +204,8 @@ export async function viewCentroAI(app, page, q) {
       h('ol', { class: 'small' },
         h('li', null, 'Qui sotto scegli la lezione e cosa creare (per esempio Flashcard), poi tocca "Prepara estratto e prompt".'),
         h('li', null, 'Salva l\'estratto PDF e copia il prompt.'),
-        h('li', null, 'In ChatGPT apri una nuova chat, allega il PDF, incolla il prompt e invia.'),
-        h('li', null, 'Copia la risposta, torna qui e tocca "Importa la risposta". Flashcard e quiz finiranno nella sezione Studia.')),
+        h('li', null, 'In ChatGPT apri una NUOVA chat (ogni volta), allega il PDF, incolla il prompt e invia.'),
+        h('li', null, 'Copia la risposta, torna qui e tocca "Importa la risposta". Flashcard e quiz finiranno nella sezione Studia e nel Materiale dell\'esame, divisi per argomento.')),
       h('a', { href: '#/istruzioni' }, 'Istruzioni complete')),
     h('section', { class: 'card' }, h('h2', null, '1. Pagine'),
       field('Esame', examSel), field('Lezione', lessonSel), field('Sbobina', docSel), rangeBox, rangeNote),
@@ -248,8 +248,23 @@ export async function viewImport(app, page, q) {
     out));
 }
 
-async function showPreview(out, pkg, hintRequest) {
+async function showPreview(out, pkg, hintRequest, force = false) {
   const req = pkg.requestId ? await db.get(S.requests, pkg.requestId) : (hintRequest ? await db.get(S.requests, hintRequest) : null);
+  if (req && req.type !== pkg.type && !force) {
+    const want = TYPES[req.type], got = TYPES[pkg.type];
+    clear(out).appendChild(h('section', { class: 'card error-card mismatch' },
+      h('h2', null, `Hai chiesto ${want.label}, ma ChatGPT ha risposto con ${got.label}`),
+      h('p', null, 'Succede soprattutto quando si usa la stessa chat di una richiesta precedente: ChatGPT ripete il lavoro di prima. Per questo non lo importo automaticamente.'),
+      h('ol', { class: 'small' },
+        h('li', null, 'Tocca "Copia il messaggio per ChatGPT".'),
+        h('li', null, 'Incollalo nella stessa chat di ChatGPT e invia.'),
+        h('li', null, 'Copia la nuova risposta e importala qui.')),
+      h('p', { class: 'muted small' }, 'La prossima volta apri una nuova chat di ChatGPT per ogni richiesta.'),
+      h('div', { class: 'row wrap' },
+        h('button', { class: 'btn primary', onclick: async () => toast(await copyText(wrongTypePrompt(req.type, pkg.type)) ? 'Messaggio copiato: incollalo in ChatGPT' : 'Copia non riuscita', 'ok') }, 'Copia il messaggio per ChatGPT'),
+        h('button', { class: 'btn ghost', onclick: () => showPreview(out, pkg, hintRequest, true) }, `Importa comunque come ${got.label}`))));
+    return;
+  }
   const [exams, lessons, docs] = await Promise.all([db.all(S.exams), db.all(S.lessons), db.all(S.documents)]);
   const target = req ? { examId: req.examId, lessonId: req.lessonId, docId: req.docId } : { examId: '', lessonId: '', docId: '' };
   const notices = [...pkg.warnings];

@@ -75,8 +75,14 @@ export async function markDuplicates(pkg, target) {
   }
 }
 
+export function cleanTopic(t) {
+  const s = String(t || '').replace(/\s+/g, ' ').trim().replace(/[.:;]+$/, '');
+  return s ? s[0].toUpperCase() + s.slice(1) : '';
+}
+
 export async function saveItems(pkg, target, selected) {
   const now = new Date().toISOString();
+  const batchId = uid();
   const rows = pkg.items.filter((it) => selected.has(it.n) && it.data && !it.errors.length).map((it) => ({
     id: uid(),
     type: pkg.type,
@@ -85,7 +91,8 @@ export async function saveItems(pkg, target, selected) {
     docId: target.docId || null,
     requestId: pkg.requestId || null,
     aiId: it.aiId || null,
-    topic: it.topic || '',
+    topic: cleanTopic(it.topic),
+    batchId,
     difficulty: it.difficulty || '',
     data: it.data,
     key: it.key,

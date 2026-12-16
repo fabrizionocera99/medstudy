@@ -343,3 +343,16 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); outlin
 .guide-body h3 { margin: .25rem 0 .3rem; }
 .guide-body ul, .guide ul { margin: .3rem 0 .5rem; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .25rem; }
 .guide-tip { background: color-mix(in srgb, var(--primary-soft) 70%, var(--surface)); border-radius: 10px; padding: .5rem .75rem; font-size: .92rem; }
+
+/* ---------- Materiale ---------- */
+.material-head .field { margin: .25rem 0 0; max-width: 420px; }
+.tabs { display: flex; gap: .4rem; overflow-x: auto; padding-bottom: .2rem; -webkit-overflow-scrolling: touch; }
+.tab { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; min-height: 40px; padding: .35rem .9rem; border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow); }
+.tab.on { background: var(--primary); color: var(--primary-ink); }
+.tab.on .count { background: rgba(255,255,255,.25); color: inherit; }
+.material-body { display: flex; flex-direction: column; gap: 1.25rem; }
+.topic-row .row-main, .batch-row .row-main { min-width: 180px; }
+.batch-row { flex-wrap: wrap; }
+.mismatch { border: 2px solid var(--danger); }
+.mismatch h2 { color: var(--danger); }
+.error-card { border-left: 4px solid var(--danger); }

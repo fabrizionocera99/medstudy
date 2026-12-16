@@ -1,5 +1,5 @@
 // Service worker: rende MedStudy disponibile anche senza connessione.
-const VERSION = 'medstudy-0.4.0';
+const VERSION = 'medstudy-0.5.0';
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {

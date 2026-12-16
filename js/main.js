@@ -7,6 +7,7 @@ import { storageInfo, requestPersistence } from './storage.js';
 import { viewCentroAI, viewImport, viewLesson } from './views-ai.js';
 import { viewStudy, viewReview, viewQuiz, studyCounts, studyCard } from './study.js';
 import { viewGuide } from './guide.js';
+import { viewMaterial } from './material.js';
 
 const app = document.getElementById('app');
 let cleanup = [];
@@ -45,6 +46,7 @@ async function route() {
     if (parts[0] === 'ripasso') return await viewReview(app, page, q);
     if (parts[0] === 'quiz') return await viewQuiz(app, page, q);
     if (parts[0] === 'istruzioni') return await viewGuide(app, page);
+    if (parts[0] === 'materiale') return await viewMaterial(app, page, q);
     location.hash = '#/';
   } catch (err) {
     console.error(err);
@@ -299,7 +301,7 @@ async function viewExam(id) {
           location.hash = '#/';
         }
       } }, icon('trash'), 'Elimina')),
-    studyCard(examItems, { esame: exam.id }, 'Studia questo esame'),
+    materialCard(exam, examItems),
     h('section', null,
       h('div', { class: 'section-head' }, h('h2', null, 'Sbobine', docs.length ? h('span', { class: 'count' }, String(docs.length)) : null),
         h('button', { class: 'btn primary', onclick: () => fileInput.click() }, icon('upload'), 'Carica PDF'), fileInput),
@@ -311,6 +313,22 @@ async function viewExam(id) {
           h('button', { class: 'btn', onclick: () => editLesson(exam, docs) }, icon('plus'), 'Nuova lezione')) : null),
       lessons.length ? lessonList : h('p', { class: 'muted' }, 'Una lezione è un intervallo di pagine di una sbobina, per esempio pp. 412–468. Non crea copie del file.'))));
 }
+
+function materialCard(exam, items) {
+  const by = {};
+  for (const it of items) { const t = it.type === 'simulazione' && it.data && it.data.kind !== 'aperta' ? 'quiz' : it.type; by[t] = (by[t] || 0) + 1; }
+  const c = studyCounts(items);
+  const parts = Object.entries(by).map(([t, n]) => `${n} ${TYPE_SHORT[t] || t}`);
+  return h('section', { class: 'card study-card' },
+    h('h2', null, icon('cards'), 'Materiale di studio'),
+    h('p', { class: 'muted' }, items.length ? parts.join(' · ') : 'Ancora niente. Usa il Centro AI per far preparare a ChatGPT flashcard, quiz e riassunti delle lezioni.'),
+    h('div', { class: 'row wrap' },
+      items.length ? h('a', { class: 'btn primary', href: `#/materiale?esame=${exam.id}` }, 'Apri il materiale') : null,
+      c.due ? h('a', { class: 'btn', href: `#/ripasso?esame=${exam.id}` }, `Ripassa oggi (${c.due})`) : null,
+      c.quiz ? h('a', { class: 'btn', href: `#/quiz?esame=${exam.id}` }, `Quiz (${c.quiz})`) : null,
+      h('a', { class: 'btn ai', href: `#/centro-ai?esame=${exam.id}` }, icon('sparkle'), 'Centro AI')));
+}
+const TYPE_SHORT = { flashcard: 'flashcard', quiz: 'quiz', riassunto: 'riassunti', schema: 'schemi', domande_aperte: 'domande aperte', caso_clinico: 'casi clinici', ragionamento: 'ragionamenti', simulazione: 'simulazioni', approfondimento: 'approfondimenti' };
 
 function textStatusLabel(d) {
   if (d.textStatus === 'done') return d.hasText ? 'Testo letto: ricerca attiva' : 'PDF senza testo (scansione): ricerca non disponibile';
@@ -563,7 +581,7 @@ async function viewSettings() {
       h('h2', null, 'Installare MedStudy su iPad'),
       installSteps(),
       h('p', { class: 'muted small' }, 'Così Safari tende a conservare i dati e l\'app funziona anche senza connessione. Attenzione: "Cancella cronologia e dati dei siti" in Safari elimina anche MedStudy. Il backup arriverà in una prossima versione.')),
-    h('p', { class: 'muted small center' }, 'MedStudy · versione di sviluppo 0.4 · i dati restano su questo dispositivo')));
+    h('p', { class: 'muted small center' }, 'MedStudy · versione di sviluppo 0.5 · i dati restano su questo dispositivo')));
 }
 
 // ---------- Avvio ----------
